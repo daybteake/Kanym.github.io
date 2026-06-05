@@ -1,0 +1,884 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Interactive Beam Splitter Ray Tracing</title>
+  <style>
+    :root {
+      --bg: #f5f5f2;
+      --panel: #ffffff;
+      --ink: #111111;
+      --muted: #666666;
+      --line: #d7d7d2;
+      --accent: #3b5f8a;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: "Times New Roman", "Noto Serif SC", serif;
+      background: var(--bg);
+      color: var(--ink);
+    }
+
+    header {
+      padding: 18px 26px 12px 26px;
+      border-bottom: 1px solid var(--line);
+      background: #fafaf8;
+    }
+
+    header h1 {
+      margin: 0;
+      font-size: 24px;
+      font-weight: 600;
+      letter-spacing: 0.2px;
+    }
+
+    header p {
+      margin: 8px 0 0 0;
+      color: var(--muted);
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+    main {
+      display: grid;
+      grid-template-columns: 340px minmax(500px, 1fr);
+      gap: 18px;
+      padding: 18px 22px 22px 22px;
+    }
+
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      box-shadow: 0 3px 14px rgba(0, 0, 0, 0.04);
+    }
+
+    .controls {
+      padding: 18px;
+      height: fit-content;
+    }
+
+    .controls h2,
+    .output h2 {
+      margin: 0 0 14px 0;
+      font-size: 18px;
+      font-weight: 600;
+    }
+
+    .control-group {
+      margin-bottom: 16px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid #eeeeea;
+    }
+
+    .control-group:last-child {
+      border-bottom: none;
+      margin-bottom: 0;
+    }
+
+    label {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      font-size: 14px;
+      margin-bottom: 6px;
+    }
+
+    label span.value {
+      font-family: Consolas, monospace;
+      color: var(--accent);
+      font-size: 13px;
+    }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent);
+    }
+
+    input[type="number"] {
+      width: 86px;
+      padding: 3px 6px;
+      font-size: 13px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+    }
+
+    .canvas-wrap {
+      padding: 14px;
+    }
+
+    canvas {
+      width: 100%;
+      height: min(74vh, 760px);
+      min-height: 540px;
+      display: block;
+      background: #ffffff;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+    }
+
+    .output {
+      margin-top: 18px;
+      padding: 16px;
+    }
+
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(120px, 1fr));
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+
+    .metric {
+      border: 1px solid #e6e6e0;
+      border-radius: 8px;
+      padding: 8px 10px;
+      background: #fbfbfa;
+    }
+
+    .metric .name {
+      color: var(--muted);
+      font-size: 12px;
+      margin-bottom: 4px;
+    }
+
+    .metric .num {
+      font-family: Consolas, monospace;
+      font-size: 14px;
+      color: var(--ink);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+
+    th, td {
+      border-bottom: 1px solid #eeeeea;
+      padding: 6px 5px;
+      text-align: right;
+      font-family: Consolas, monospace;
+    }
+
+    th:first-child, td:first-child {
+      text-align: left;
+      font-family: "Times New Roman", serif;
+    }
+
+    th {
+      font-weight: 600;
+      color: #333333;
+      border-top: 1.4px solid #222222;
+      border-bottom: 1px solid #222222;
+    }
+
+    tbody tr:last-child td {
+      border-bottom: 1.4px solid #222222;
+    }
+
+    .note {
+      margin-top: 10px;
+      font-size: 12px;
+      line-height: 1.55;
+      color: var(--muted);
+    }
+
+    button {
+      width: 100%;
+      margin-top: 8px;
+      padding: 9px 10px;
+      border: 1px solid var(--accent);
+      border-radius: 8px;
+      background: var(--accent);
+      color: white;
+      font-size: 14px;
+      cursor: pointer;
+    }
+
+    button.secondary {
+      background: white;
+      color: var(--accent);
+    }
+
+    @media (max-width: 980px) {
+      main {
+        grid-template-columns: 1fr;
+      }
+      canvas {
+        height: 70vh;
+      }
+      .metrics {
+        grid-template-columns: repeat(2, 1fr);
+      }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Beam Splitter Ray Tracing with Refraction</h1>
+    <p>二维 BS 几何光线追迹：考虑空气-BS 折射率差异、Fresnel 外表面反射、全反射、内部对角分束膜 50/50 分束以及高阶鬼像光。</p>
+  </header>
+
+  <main>
+    <section class="panel controls">
+      <h2>Parameters</h2>
+
+      <div class="control-group">
+        <label>Incident angle θ / deg <span class="value" id="v-angle"></span></label>
+        <input id="angle" type="range" min="-35" max="35" step="0.1" value="30" />
+      </div>
+
+      <div class="control-group">
+        <label>Incident height y₀/L <span class="value" id="v-y0"></span></label>
+        <input id="y0" type="range" min="0.05" max="0.95" step="0.005" value="0.52" />
+      </div>
+
+      <div class="control-group">
+        <label>Coating reflectivity R<sub>c</sub> <span class="value" id="v-coating"></span></label>
+        <input id="coating" type="range" min="0" max="1" step="0.01" value="0.5" />
+      </div>
+
+      <div class="control-group">
+        <label>Environment index n<sub>env</sub> <span class="value" id="v-nenv"></span></label>
+        <input id="nenv" type="range" min="1.0" max="2.0" step="0.01" value="1.0" />
+      </div>
+
+      <div class="control-group">
+        <label>BS index n<sub>BS</sub> <span class="value" id="v-nbs"></span></label>
+        <input id="nbs" type="range" min="1.0" max="2.5" step="0.01" value="1.4" />
+      </div>
+
+      <div class="control-group">
+        <label>Max events <span class="value" id="v-events"></span></label>
+        <input id="events" type="range" min="1" max="40" step="1" value="16" />
+      </div>
+
+      <div class="control-group">
+        <label>Intensity threshold log₁₀(I<sub>min</sub>) <span class="value" id="v-threshold"></span></label>
+        <input id="threshold" type="range" min="-10" max="-2" step="0.1" value="-8" />
+      </div>
+
+      <div class="control-group">
+        <label>Show labels <input id="showLabels" type="checkbox" checked /></label>
+        <label>Show grid <input id="showGrid" type="checkbox" checked /></label>
+        <label>Encode intensity by linewidth <input id="encodeIntensity" type="checkbox" checked /></label>
+      </div>
+
+      <button id="resetBtn">Reset parameters</button>
+      <button id="pngBtn" class="secondary">Export canvas as PNG</button>
+    </section>
+
+    <section>
+      <div class="panel canvas-wrap">
+        <canvas id="canvas" width="1100" height="1100"></canvas>
+      </div>
+
+      <div class="panel output">
+        <h2>Output beams</h2>
+        <div class="metrics">
+          <div class="metric"><div class="name">R_enter</div><div class="num" id="m-renter"></div></div>
+          <div class="metric"><div class="name">T_enter</div><div class="num" id="m-tenter"></div></div>
+          <div class="metric"><div class="name">d_air</div><div class="num" id="m-dair"></div></div>
+          <div class="metric"><div class="name">d_inside</div><div class="num" id="m-din"></div></div>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>surface</th>
+              <th>order</th>
+              <th>I</th>
+              <th>x</th>
+              <th>y</th>
+              <th>dx</th>
+              <th>dy</th>
+            </tr>
+          </thead>
+          <tbody id="beamTable"></tbody>
+        </table>
+        <div class="note">
+          外界面反射率使用非偏振 Fresnel 平均值；对角分束膜仍作为理想薄膜处理，只改变分束强度，不改变透射方向。该模型属于二维几何光学近似，不包含相干相位、偏振相移、膜层厚度和波动光学干涉。
+        </div>
+      </div>
+    </section>
+  </main>
+
+<script>
+const EPS = 1e-9;
+
+function unit(v) {
+  const n = Math.hypot(v[0], v[1]);
+  if (n < EPS) throw new Error("Zero vector");
+  return [v[0] / n, v[1] / n];
+}
+
+function dot(a, b) { return a[0] * b[0] + a[1] * b[1]; }
+function add(a, b) { return [a[0] + b[0], a[1] + b[1]]; }
+function sub(a, b) { return [a[0] - b[0], a[1] - b[1]]; }
+function mul(s, v) { return [s * v[0], s * v[1]]; }
+function cross2(a, b) { return a[0] * b[1] - a[1] * b[0]; }
+
+function reflect(d, n) {
+  d = unit(d);
+  n = unit(n);
+  const k = 2 * dot(d, n);
+  return unit([d[0] - k * n[0], d[1] - k * n[1]]);
+}
+
+function refract(d, normalOut, n1, n2) {
+  d = unit(d);
+  let n = unit(normalOut);
+  let cosI = dot(d, n);
+
+  if (cosI < 0) {
+    n = [-n[0], -n[1]];
+    cosI = dot(d, n);
+  }
+
+  const eta = n1 / n2;
+  const dParallel = [d[0] - cosI * n[0], d[1] - cosI * n[1]];
+  const dParallelT = mul(eta, dParallel);
+  const sin2T = dot(dParallelT, dParallelT);
+
+  if (sin2T > 1.0) return null;
+
+  const cosT = Math.sqrt(Math.max(0, 1.0 - sin2T));
+  return unit([dParallelT[0] + cosT * n[0], dParallelT[1] + cosT * n[1]]);
+}
+
+function fresnelRUnpolarized(d, normalOut, n1, n2) {
+  d = unit(d);
+  let n = unit(normalOut);
+  let cosI = dot(d, n);
+
+  if (cosI < 0) {
+    n = [-n[0], -n[1]];
+    cosI = dot(d, n);
+  }
+
+  const eta = n1 / n2;
+  const sin2I = Math.max(0, 1 - cosI * cosI);
+  const sin2T = eta * eta * sin2I;
+
+  if (sin2T > 1.0) return 1.0;
+
+  const cosT = Math.sqrt(Math.max(0, 1 - sin2T));
+  const denomS = n1 * cosI + n2 * cosT;
+  const denomP = n1 * cosT + n2 * cosI;
+
+  if (Math.abs(denomS) < EPS || Math.abs(denomP) < EPS) return 1.0;
+
+  const rs = Math.pow((n1 * cosI - n2 * cosT) / denomS, 2);
+  const rp = Math.pow((n1 * cosT - n2 * cosI) / denomP, 2);
+
+  return 0.5 * (rs + rp);
+}
+
+function raySegmentIntersection(p, d, a, b) {
+  p = [p[0], p[1]];
+  d = unit(d);
+  a = [a[0], a[1]];
+  b = [b[0], b[1]];
+  const e = sub(b, a);
+  const den = cross2(d, e);
+  if (Math.abs(den) < EPS) return null;
+
+  const ap = sub(a, p);
+  const t = cross2(ap, e) / den;
+  const u = cross2(ap, d) / den;
+
+  if (t > 1e-7 && u >= -1e-8 && u <= 1 + 1e-8) {
+    return {t, u, q: add(p, mul(t, d))};
+  }
+  return null;
+}
+
+function traceBS(params) {
+  const L = 1.0;
+  const {y0, incidentAngleDeg, coatingR, nEnv, nBS, maxEvents, intensityMin} = params;
+
+  const diagA = [0.0, L];
+  const diagB = [L, 0.0];
+  const diagNormal = unit([1.0, 1.0]);
+
+  const boundaries = [
+    {name: "left",   a: [0, 0], b: [0, L], normal: [-1, 0]},
+    {name: "right",  a: [L, 0], b: [L, L], normal: [1, 0]},
+    {name: "bottom", a: [0, 0], b: [L, 0], normal: [0, -1]},
+    {name: "top",    a: [0, L], b: [L, L], normal: [0, 1]},
+  ];
+
+  const alpha = incidentAngleDeg * Math.PI / 180;
+  const dAir = unit([Math.cos(alpha), Math.sin(alpha)]);
+  const pAir = [-0.35 * L, y0];
+
+  const hitIn = raySegmentIntersection(pAir, dAir, [0, 0], [0, L]);
+  if (!hitIn) {
+    return {segments: [], exits: [], info: {error: "Incident ray misses left boundary"}};
+  }
+
+  const qIn = hitIn.q;
+  const nEnter = [1, 0];
+  const REnter = fresnelRUnpolarized(dAir, nEnter, nEnv, nBS);
+  const TEnter = 1 - REnter;
+  const d0 = refract(dAir, nEnter, nEnv, nBS);
+
+  if (!d0) {
+    return {segments: [], exits: [], info: {error: "TIR at entrance"}};
+  }
+
+  const p0 = add(qIn, mul(1e-7, d0));
+
+  let active = [{
+    p: p0,
+    d: d0,
+    intensity: TEnter,
+    order: 0,
+    history: [pAir, qIn, p0],
+    label: "input"
+  }];
+
+  const segments = [];
+  const exits = [];
+
+  const dEnterRef = reflect(dAir, nEnter);
+  if (REnter >= intensityMin) {
+    exits.push({
+      point: qIn,
+      direction: dEnterRef,
+      intensity: REnter,
+      order: 0,
+      surface: "left-entrance-reflection",
+      label: "entrance-reflection"
+    });
+  }
+
+  for (let step = 0; step < maxEvents; step++) {
+    const newActive = [];
+
+    for (const ray of active) {
+      if (ray.intensity < intensityMin) continue;
+
+      const candidates = [];
+      const hitCoating = raySegmentIntersection(ray.p, ray.d, diagA, diagB);
+      if (hitCoating) {
+        candidates.push({kind: "coating", t: hitCoating.t, q: hitCoating.q, normal: diagNormal, bname: null});
+      }
+
+      for (const bd of boundaries) {
+        const hit = raySegmentIntersection(ray.p, ray.d, bd.a, bd.b);
+        if (hit) {
+          candidates.push({kind: "boundary", t: hit.t, q: hit.q, normal: bd.normal, bname: bd.name});
+        }
+      }
+
+      if (candidates.length === 0) continue;
+      candidates.sort((a, b) => a.t - b.t);
+      const hit = candidates[0];
+
+      segments.push({
+        points: ray.history.concat([hit.q]),
+        intensity: ray.intensity,
+        order: ray.order,
+        label: ray.label,
+        kind: hit.kind
+      });
+
+      if (hit.kind === "coating") {
+        const IT = ray.intensity * (1 - coatingR);
+        if (IT >= intensityMin) {
+          newActive.push({
+            p: add(hit.q, mul(1e-7, ray.d)),
+            d: ray.d,
+            intensity: IT,
+            order: ray.order,
+            history: [hit.q],
+            label: `T${ray.order}`
+          });
+        }
+
+        const dRef = reflect(ray.d, hit.normal);
+        const IR = ray.intensity * coatingR;
+        if (IR >= intensityMin) {
+          newActive.push({
+            p: add(hit.q, mul(1e-7, dRef)),
+            d: dRef,
+            intensity: IR,
+            order: ray.order + 1,
+            history: [hit.q],
+            label: `R${ray.order + 1}`
+          });
+        }
+      } else if (hit.kind === "boundary") {
+        const dOut = refract(ray.d, hit.normal, nBS, nEnv);
+        const RSurf = fresnelRUnpolarized(ray.d, hit.normal, nBS, nEnv);
+        const TSurf = 1 - RSurf;
+
+        if (dOut && TSurf * ray.intensity >= intensityMin) {
+          exits.push({
+            point: hit.q,
+            direction: dOut,
+            intensity: ray.intensity * TSurf,
+            order: ray.order,
+            surface: hit.bname,
+            label: ray.label
+          });
+        }
+
+        const dRef = reflect(ray.d, hit.normal);
+        const IRef = ray.intensity * RSurf;
+        if (IRef >= intensityMin) {
+          newActive.push({
+            p: add(hit.q, mul(1e-7, dRef)),
+            d: dRef,
+            intensity: IRef,
+            order: ray.order + 1,
+            history: [hit.q],
+            label: `surface-R${ray.order + 1}`
+          });
+        }
+      }
+    }
+
+    active = newActive;
+    if (active.length === 0) break;
+  }
+
+  return {
+    segments,
+    exits,
+    info: {
+      REnter,
+      TEnter,
+      dAir,
+      dInside: d0,
+      qIn,
+      pAir
+    }
+  };
+}
+
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+
+const controls = {
+  angle: document.getElementById("angle"),
+  y0: document.getElementById("y0"),
+  coating: document.getElementById("coating"),
+  nenv: document.getElementById("nenv"),
+  nbs: document.getElementById("nbs"),
+  events: document.getElementById("events"),
+  threshold: document.getElementById("threshold"),
+  showLabels: document.getElementById("showLabels"),
+  showGrid: document.getElementById("showGrid"),
+  encodeIntensity: document.getElementById("encodeIntensity")
+};
+
+function getParams() {
+  return {
+    y0: parseFloat(controls.y0.value),
+    incidentAngleDeg: parseFloat(controls.angle.value),
+    coatingR: parseFloat(controls.coating.value),
+    nEnv: parseFloat(controls.nenv.value),
+    nBS: parseFloat(controls.nbs.value),
+    maxEvents: parseInt(controls.events.value, 10),
+    intensityMin: Math.pow(10, parseFloat(controls.threshold.value)),
+    showLabels: controls.showLabels.checked,
+    showGrid: controls.showGrid.checked,
+    encodeIntensity: controls.encodeIntensity.checked
+  };
+}
+
+function updateLabels(params) {
+  document.getElementById("v-angle").textContent = `${params.incidentAngleDeg.toFixed(1)}°`;
+  document.getElementById("v-y0").textContent = params.y0.toFixed(3);
+  document.getElementById("v-coating").textContent = params.coatingR.toFixed(2);
+  document.getElementById("v-nenv").textContent = params.nEnv.toFixed(2);
+  document.getElementById("v-nbs").textContent = params.nBS.toFixed(2);
+  document.getElementById("v-events").textContent = String(params.maxEvents);
+  document.getElementById("v-threshold").textContent = parseFloat(controls.threshold.value).toFixed(1);
+}
+
+function colorForOrder(order) {
+  const palette = [
+    "#111111", "#2d5f8a", "#5b8c5a", "#9a6b2f", "#7a4e8a",
+    "#8a3b3b", "#3b7a78", "#555555", "#1f5a3a"
+  ];
+  return palette[Math.min(order, palette.length - 1)];
+}
+
+function setupTransform() {
+  const W = canvas.width;
+  const H = canvas.height;
+  const xmin = -0.45;
+  const xmax = 1.45;
+  const ymin = -0.45;
+  const ymax = 1.45;
+  const sx = W / (xmax - xmin);
+  const sy = H / (ymax - ymin);
+  const s = Math.min(sx, sy);
+  const ox = (W - s * (xmax - xmin)) / 2 - xmin * s;
+  const oy = (H - s * (ymax - ymin)) / 2 + ymax * s;
+
+  return {
+    toCanvas(p) {
+      return [ox + p[0] * s, oy - p[1] * s];
+    },
+    scale: s
+  };
+}
+
+function drawArrow(p1, p2, color, lw, alpha) {
+  const headLength = 10;
+  const dx = p2[0] - p1[0];
+  const dy = p2[1] - p1[1];
+  const angle = Math.atan2(dy, dx);
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
+  ctx.lineWidth = lw;
+  ctx.beginPath();
+  ctx.moveTo(p1[0], p1[1]);
+  ctx.lineTo(p2[0], p2[1]);
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(p2[0], p2[1]);
+  ctx.lineTo(p2[0] - headLength * Math.cos(angle - Math.PI / 6), p2[1] - headLength * Math.sin(angle - Math.PI / 6));
+  ctx.lineTo(p2[0] - headLength * Math.cos(angle + Math.PI / 6), p2[1] - headLength * Math.sin(angle + Math.PI / 6));
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawScene(result, params) {
+  const W = canvas.width;
+  const H = canvas.height;
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, W, H);
+
+  const tr = setupTransform();
+  const P = p => tr.toCanvas(p);
+
+  if (params.showGrid) {
+    ctx.save();
+    ctx.strokeStyle = "rgba(0,0,0,0.12)";
+    ctx.lineWidth = 1;
+    ctx.font = "22px Times New Roman";
+    ctx.fillStyle = "rgba(0,0,0,0.5)";
+
+    for (let x = -0.4; x <= 1.41; x += 0.2) {
+      const a = P([x, -0.45]);
+      const b = P([x, 1.45]);
+      ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+    }
+    for (let y = -0.4; y <= 1.41; y += 0.2) {
+      const a = P([-0.45, y]);
+      const b = P([1.45, y]);
+      ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // BS block
+  const p00 = P([0, 0]);
+  const p11 = P([1, 1]);
+  ctx.save();
+  ctx.fillStyle = "rgba(155, 170, 190, 0.22)";
+  ctx.strokeStyle = "#111111";
+  ctx.lineWidth = 3;
+  ctx.fillRect(p00[0], p11[1], p11[0] - p00[0], p00[1] - p11[1]);
+  ctx.strokeRect(p00[0], p11[1], p11[0] - p00[0], p00[1] - p11[1]);
+  ctx.restore();
+
+  // Diagonal coating
+  const dA = P([0, 1]);
+  const dB = P([1, 0]);
+  ctx.save();
+  ctx.strokeStyle = "#111111";
+  ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(dA[0], dA[1]); ctx.lineTo(dB[0], dB[1]); ctx.stroke();
+  ctx.restore();
+
+  if (params.showLabels) {
+    ctx.save();
+    ctx.fillStyle = "#111111";
+    ctx.font = "26px Times New Roman";
+    ctx.fillText(`BS: n = ${params.nBS.toFixed(2)}`, P([0.36, 1.09])[0], P([0.36, 1.09])[1]);
+    ctx.fillText(`Env: n = ${params.nEnv.toFixed(2)}`, P([-0.40, 1.09])[0], P([-0.40, 1.09])[1]);
+    ctx.save();
+    ctx.translate(P([0.09, 0.88])[0], P([0.09, 0.88])[1]);
+    ctx.rotate(Math.PI / 4);
+    ctx.fillText(`Rc = ${params.coatingR.toFixed(2)}`, 0, 0);
+    ctx.restore();
+    ctx.restore();
+  }
+
+  if (result.info.error) {
+    ctx.save();
+    ctx.fillStyle = "#8a1f1f";
+    ctx.font = "30px Times New Roman";
+    ctx.fillText(result.info.error, 80, 80);
+    ctx.restore();
+    return;
+  }
+
+  // Internal and entrance segments
+  for (const seg of result.segments) {
+    const pts = seg.points.map(P);
+    const I = seg.intensity;
+    const lw = params.encodeIntensity ? 1.0 + 5.0 * Math.sqrt(Math.max(I, 0)) : 2.3;
+    const alpha = Math.max(0.18, Math.min(1, 0.22 + 0.85 * Math.sqrt(Math.max(I, 0))));
+    const color = colorForOrder(seg.order);
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = lw;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+    ctx.stroke();
+    ctx.restore();
+
+    if (pts.length >= 2) {
+      const A = pts[pts.length - 2];
+      const B = pts[pts.length - 1];
+      const a = [A[0] + 0.62 * (B[0] - A[0]), A[1] + 0.62 * (B[1] - A[1])];
+      const b = [A[0] + 0.78 * (B[0] - A[0]), A[1] + 0.78 * (B[1] - A[1])];
+      drawArrow(a, b, color, Math.max(1.0, lw * 0.75), alpha);
+    }
+  }
+
+  // Exit rays
+  const exitLen = 0.30;
+  for (const er of result.exits) {
+    const q = er.point;
+    const d = unit(er.direction);
+    const q2 = add(q, mul(exitLen, d));
+    const A = P(q);
+    const B = P(q2);
+    const I = er.intensity;
+    const lw = params.encodeIntensity ? 1.0 + 5.0 * Math.sqrt(Math.max(I, 0)) : 2.3;
+    const alpha = Math.max(0.18, Math.min(1, 0.22 + 0.85 * Math.sqrt(Math.max(I, 0))));
+    const color = colorForOrder(er.order);
+    drawArrow(A, B, color, lw, alpha);
+
+    if (params.showLabels && I > 0.02) {
+      ctx.save();
+      ctx.fillStyle = color;
+      ctx.font = "19px Consolas";
+      ctx.fillText(`I=${I.toFixed(3)}, o=${er.order}`, B[0] + 8, B[1] - 5);
+      ctx.restore();
+    }
+  }
+
+  // Axis labels
+  ctx.save();
+  ctx.fillStyle = "#111111";
+  ctx.font = "24px Times New Roman";
+  ctx.fillText("x/L", W - 90, H - 35);
+  ctx.fillText("y/L", 35, 55);
+  ctx.restore();
+}
+
+function updateTable(result) {
+  const tbody = document.getElementById("beamTable");
+  tbody.innerHTML = "";
+
+  if (result.info.error) {
+    document.getElementById("m-renter").textContent = "--";
+    document.getElementById("m-tenter").textContent = "--";
+    document.getElementById("m-dair").textContent = "--";
+    document.getElementById("m-din").textContent = "--";
+    return;
+  }
+
+  document.getElementById("m-renter").textContent = result.info.REnter.toFixed(6);
+  document.getElementById("m-tenter").textContent = result.info.TEnter.toFixed(6);
+  document.getElementById("m-dair").textContent = `[${result.info.dAir[0].toFixed(3)}, ${result.info.dAir[1].toFixed(3)}]`;
+  document.getElementById("m-din").textContent = `[${result.info.dInside[0].toFixed(3)}, ${result.info.dInside[1].toFixed(3)}]`;
+
+  const rows = [...result.exits].sort((a, b) => b.intensity - a.intensity).slice(0, 40);
+  for (const er of rows) {
+    const tr = document.createElement("tr");
+    const d = unit(er.direction);
+    const vals = [
+      er.surface,
+      er.order,
+      er.intensity.toFixed(6),
+      er.point[0].toFixed(4),
+      er.point[1].toFixed(4),
+      d[0].toFixed(4),
+      d[1].toFixed(4)
+    ];
+    for (const val of vals) {
+      const td = document.createElement("td");
+      td.textContent = val;
+      tr.appendChild(td);
+    }
+    tbody.appendChild(tr);
+  }
+}
+
+function render() {
+  const params = getParams();
+  updateLabels(params);
+  const result = traceBS(params);
+  drawScene(result, params);
+  updateTable(result);
+}
+
+for (const el of Object.values(controls)) {
+  el.addEventListener("input", render);
+  el.addEventListener("change", render);
+}
+
+document.getElementById("resetBtn").addEventListener("click", () => {
+  controls.angle.value = 30;
+  controls.y0.value = 0.52;
+  controls.coating.value = 0.5;
+  controls.nenv.value = 1.0;
+  controls.nbs.value = 1.4;
+  controls.events.value = 16;
+  controls.threshold.value = -8;
+  controls.showLabels.checked = true;
+  controls.showGrid.checked = true;
+  controls.encodeIntensity.checked = true;
+  render();
+});
+
+document.getElementById("pngBtn").addEventListener("click", () => {
+  const link = document.createElement("a");
+  link.download = "bs_interactive_ray_tracing.png";
+  link.href = canvas.toDataURL("image/png");
+  link.click();
+});
+
+function resizeCanvasForDPR() {
+  const rect = canvas.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  const w = Math.max(800, Math.floor(rect.width * dpr));
+  const h = Math.max(800, Math.floor(rect.height * dpr));
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w;
+    canvas.height = h;
+  }
+  render();
+}
+
+window.addEventListener("resize", resizeCanvasForDPR);
+resizeCanvasForDPR();
+</script>
+</body>
+</html>
